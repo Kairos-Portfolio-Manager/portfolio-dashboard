@@ -253,7 +253,61 @@ export interface MandateReview {
   mandateScore: MandateScoreSummary | null;
   metrics: MetricReview[];
   caveats: string[];
+  // Added 2026-11-23 (backend review-summary.js / mandate-adjustments.js / weekly-matrix.js).
+  // Absent on older reviews: every consumer must handle undefined.
+  sample?: ReviewSample;
+  summary?: { headline: string; lines: string[] };
+  conclusion?: string;
+  adjustments?: ReviewAdjustments | null;
+  weeklyMatrix?: WeeklyMatrix | null;
 }
+
+export interface ReviewSample {
+  stage: "early" | "established";
+  gradedPitches: number;
+  independentWeeks: number;
+  minPitches: number;
+  minWeeks: number;
+}
+
+export interface AdjustmentRow {
+  metricId: string;
+  label: string | null;
+  category: string;
+  currentBps: number | null;
+  changeBps: number;
+  suggestedBps: number | null;
+  direction: "more" | "less" | "offset" | "no_change" | "unavailable";
+  confidenceLabel: string;
+  basis: string;
+  forcedAgainst?: string;
+  evidence?: { aggregateRho?: number | null; weeksPositive?: number; weeksUsed?: number; qValue?: number | null; n?: number };
+}
+
+export interface ReviewAdjustments {
+  horizonDays: number;
+  netChangeBps: number;
+  rows: AdjustmentRow[];
+}
+
+export interface MatrixCell { week: string; n: number; rho: number | null; significant: boolean }
+export interface MatrixMetric {
+  id: string;
+  label: string;
+  basis?: string;
+  cells: MatrixCell[];
+  aggregate: { n: number; rho: number | null; verdict: string | null };
+  weeksPositive: number;
+  weeksUsed: number;
+  consistency?: { score: number | null };
+}
+export interface MatrixHorizon {
+  horizonDays: number;
+  graded: number;
+  weeks: { week: string; weekStart: string; graded: number; meanExcessReturn: number | null }[];
+  metrics: MatrixMetric[];
+}
+export interface WeeklyMatrix { horizons: MatrixHorizon[] }
 
 export interface ReviewIndexEntry {
   id: string;
@@ -450,6 +504,65 @@ export function verdictLabel(v: string | null | undefined): string {
 
 export const REVIEW_STATUS_LABEL: Record<MandateReview["status"], string> = {
   insufficient_data: "Not enough data yet",
-  has_suggestions: "Suggestions available",
-  no_suggestions: "No significant findings",
+  has_suggestions: "Changes suggested",
+  no_suggestions: "No changes this week",
 };
+
+// ─── Mandate Review: weekly table, chart, conclusion ────────────────────────
+
+const SHORT_METRIC_NAMES: Record<string, string> = {
+  revBeat: "Revenue beat", revGrowth: "Revenue growth", epsTrajectory: "EPS growth", estimateRevisions: "Estimate revisions",
+  marginTrend: "Gross margin", peerValuation: "Forward P/E", balanceSheet: "Balance sheet", instOwnershipDir: "Inst. ownership", thirteenF: "13F buying",
+};
+export const shortMetricName = (id: string, label?: string | null): string => SHORT_METRIC_NAMES[id] ?? label ?? id;
+
+export interface WeightBar {
+  id: string;
+  name: string;
+  currentPct: number;
+  suggestedPct: number;
+  keptPct: number;
+  addedPct: number;
+  removedPct: number;
+}
+
+/** Same geometry as the backend PNG (weight-chart.js): blue kept, green added, red removed. */
+export function weightBars(adjustments: ReviewAdjustments | null | undefined): WeightBar[] {
+  return (adjustments?.rows ?? [])
+    .filter((row) => typeof row.currentBps === "number" && Number.isFinite(row.currentBps))
+    .map((row) => {
+      const currentPct = (row.currentBps as number) / 100;
+      const suggestedPct = (row.suggestedBps ?? (row.currentBps as number)) / 100;
+      return {
+        id: row.metricId,
+        name: shortMetricName(row.metricId, row.label),
+        currentPct,
+        suggestedPct,
+        keptPct: Math.min(currentPct, suggestedPct),
+        addedPct: Math.max(0, suggestedPct - currentPct),
+        removedPct: Math.max(0, currentPct - suggestedPct),
+      };
+    });
+}
+
+/** "+0.21" / "−0.18" / "n/a". */
+export function fmtRho(rho: number | null | undefined): string {
+  if (rho == null || !Number.isFinite(rho)) return "n/a";
+  return `${rho > 0 ? "+" : rho < 0 ? "−" : ""}${Math.abs(rho).toFixed(2)}`;
+}
+
+/** "2026-11-16" → "Nov 16". */
+export function weekLabel(weekStart: string): string {
+  const d = new Date(`${weekStart}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? weekStart : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+/** The matrix horizon to show first: the one the suggestions are read from, else the first. */
+export function defaultMatrixHorizon(matrix: WeeklyMatrix | null | undefined, preferred = 10): number | null {
+  const horizons = matrix?.horizons ?? [];
+  if (!horizons.length) return null;
+  return horizons.some((h) => h.horizonDays === preferred) ? preferred : horizons[0].horizonDays;
+}
+
+/** Points with up to two decimals: 1550 bps → "15.5". */
+export const pointsFromBps = (bps: number | null | undefined): string => (bps == null || !Number.isFinite(bps) ? "—" : String(Number((bps / 100).toFixed(2))));

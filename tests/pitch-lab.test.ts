@@ -68,7 +68,7 @@ test("the parsed snapshot carries the score, the breakdown, and the next review 
   const [pitch] = snapshot.latest.pitches;
   assert.equal(pitch.mandateScore.score, 4.5);
   assert.equal(pitch.mandateScore.metrics.find((m) => m.id === "revGrowth")?.band, "top 10%");
-  assert.equal(snapshot.schedule.nextMandateReviewAt, "2026-11-07T16:00:00.000Z");
+  assert.equal(snapshot.schedule.nextMandateReviewAt, "2026-11-07T00:40:00.000Z", "Friday 19:40 ET, the week's last trading day");
   assert.deepEqual(snapshot.recent[0].excessReturn, { 5: 0.03, 10: null, 20: null });
   assert.deepEqual(beatTiles(snapshot).map((t) => [t.horizonDays, t.beat, t.graded]), [[5, 1, 1], [10, 0, 0], [20, 0, 0]]);
   assert.equal(snapshotFromEnvelope({ snapshot: { ...snapshot, schemaVersion: "pitch-lab.snapshot.v1" } }), null, "an older snapshot is not misread");
@@ -103,9 +103,11 @@ test("a generated review has the sections the review page renders", async () => 
   const { generateMandateReview, REQUIRED_REPORT_SCHEMA } = await backendModule("lib/pitch-lab/mandate-review.js");
   const { AGENT_SCORING } = await backendModule("config/scoring/mandate-v2.js");
   const report = { schemaVersion: REQUIRED_REPORT_SCHEMA, options: { minSample: 30, minClusters: 8 }, periods: [{ id: "all", horizons: [{ horizonDays: 5, graded: 3, clusters: 1 }] }] };
-  const review: MandateReview = generateMandateReview(report, AGENT_SCORING["agent-1"], { now: new Date("2026-11-07T16:00:00Z") });
-  assert.equal(review.status, "insufficient_data");
-  assert.equal(review.period, "2026-11-07", "weekly reviews are named by their Saturday");
+  const review: MandateReview = generateMandateReview(report, AGENT_SCORING["agent-1"], { now: new Date("2026-11-07T00:40:00Z") });
+  assert.notEqual(review.status, "insufficient_data", "the review is no longer gated");
+  assert.equal(review.sample?.stage, "early");
+  assert.equal(review.period, "2026-11-06", "weekly reviews are named by the Friday they run");
+  assert.ok(review.summary?.headline);
   assert.ok("mandateScore" in review && "conviction" in review && Array.isArray(review.caveats));
 });
 
@@ -196,4 +198,39 @@ test("the page helpers cope with a snapshot published before the judgment backen
   assert.equal(defaultLens(undefined), null);
   assert.deepEqual(judgmentLenses(undefined), []);
   assert.equal(defaultHorizon(undefined, 30), null);
+});
+
+// ─── Mandate Review: weekly table, chart, conclusion (2026-11-23) ───────────
+import { defaultMatrixHorizon, fmtRho, pointsFromBps, weekLabel, weightBars } from "../lib/pitch-lab";
+
+test("a real backend review carries the top line, the weight table, the matrix and the conclusion the page renders", async () => {
+  const { generateDemoData } = await backendModule("lib/pitch-lab/demo-data.js");
+  const { analyzePitchLab } = await backendModule("lib/pitch-lab/analysis.js");
+  const { generateMandateReview } = await backendModule("lib/pitch-lab/mandate-review.js");
+  const { AGENT_SCORING } = await backendModule("config/scoring/mandate-v2.js");
+  const { weightChartBars } = await backendModule("lib/pitch-lab/weight-chart.js");
+  const { pitches, outcomes } = generateDemoData({ now: new Date("2026-10-01T00:00:00Z") });
+  const report = analyzePitchLab({ pitches, outcomes, now: new Date("2026-10-01T00:00:00Z"), options: { bootstrapIterations: 100 } });
+  const review = JSON.parse(JSON.stringify(generateMandateReview(report, AGENT_SCORING["agent-1"], { now: new Date("2026-10-02T23:40:00Z") }))) as MandateReview;
+  assert.ok(review.summary?.headline);
+  assert.ok(review.conclusion?.includes("config/scoring/mandate-v2.js"));
+  assert.equal(review.adjustments?.rows.length, 9);
+  // The page's bars are exactly the backend chart's bars.
+  assert.deepEqual(weightBars(review.adjustments).map((b) => [b.id, b.keptPct, b.addedPct, b.removedPct]), weightChartBars(review.adjustments).map((b: { id: string; keptPct: number; addedPct: number; removedPct: number }) => [b.id, b.keptPct, b.addedPct, b.removedPct]));
+  const bars = weightBars(review.adjustments);
+  assert.equal(Math.round(bars.reduce((s, b) => s + b.keptPct + b.addedPct, 0)), 100);
+  assert.equal(defaultMatrixHorizon(review.weeklyMatrix, 10), 10);
+  const horizon = review.weeklyMatrix!.horizons.find((h) => h.horizonDays === 10)!;
+  assert.equal(horizon.metrics.length, 9);
+  assert.ok(horizon.metrics.every((m) => m.cells.length === horizon.weeks.length));
+});
+
+test("review formatting helpers", () => {
+  assert.deepEqual([fmtRho(0.214), fmtRho(-0.18), fmtRho(0), fmtRho(null)], ["+0.21", "−0.18", "0.00", "n/a"]);
+  assert.equal(weekLabel("2026-11-16"), "Nov 16");
+  assert.equal(pointsFromBps(1550), "15.5");
+  assert.equal(pointsFromBps(null), "—");
+  assert.deepEqual(weightBars(undefined), []);
+  assert.equal(defaultMatrixHorizon({ horizons: [{ horizonDays: 5, graded: 1, weeks: [], metrics: [] }] }, 10), 5);
+  assert.equal(defaultMatrixHorizon(null), null);
 });

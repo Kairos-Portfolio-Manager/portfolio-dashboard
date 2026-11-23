@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Panel, PanelHead, Status } from "@/components/chrome";
+import { ReviewConclusion, ReviewTopLine, WeeklyMatrixTable, WeightChanges } from "@/components/pitch-lab/ReviewWeekly";
 import {
   REVIEW_STATUS_LABEL, fmtDate, pct, periodLabel, verdictLabel,
   type ConvictionSummary, type EvidenceHorizon, type MandateReview, type MandateScoreSummary, type MetricReview,
@@ -45,6 +46,9 @@ function StatusBanner({ review, publishedAt }: { review: MandateReview; publishe
           ) : review.gradedPitches != null ? (
             <p className="mt-2 text-sm" style={{ color: "var(--ink-2)" }}>
               Based on {review.gradedPitches} graded pitches over {review.independentWeeks ?? "?"} independent weeks
+              {review.sample?.stage === "early" && (
+                <> · <Status tone="warn">Early evidence</Status> ({review.sample.independentWeeks} of {review.sample.minWeeks} weeks for full confidence)</>
+              )}
             </p>
           ) : null}
         </div>
@@ -220,6 +224,12 @@ export function ReviewDetail({ review, publishedAt }: { review: MandateReview; p
   return (
     <div className="space-y-px">
       <StatusBanner review={review} publishedAt={publishedAt} />
+      <ReviewTopLine review={review} />
+      {review.adjustments && review.adjustments.rows.length > 0 && <WeightChanges adjustments={review.adjustments} />}
+      {review.weeklyMatrix && review.weeklyMatrix.horizons.length > 0 && (
+        <WeeklyMatrixTable matrix={review.weeklyMatrix} preferred={review.adjustments?.horizonDays ?? 10} />
+      )}
+      {review.conclusion && <ReviewConclusion text={review.conclusion} />}
       {review.conviction && <ConvictionSection conviction={review.conviction} />}
       {review.mandateScore && <MandateScoreSection summary={review.mandateScore} />}
       {review.metrics.length > 0 && <MetricsTable metrics={review.metrics} />}
