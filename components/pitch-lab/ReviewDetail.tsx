@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Panel, PanelHead, Status } from "@/components/chrome";
-import { ReviewConclusion, ReviewTopLine, WeeklyMatrixTable, WeightChanges } from "@/components/pitch-lab/ReviewWeekly";
+import { ReviewConclusion, ReviewTopLine, ShapeCheck, WeeklyMatrixTable, WeightChanges } from "@/components/pitch-lab/ReviewWeekly";
 import {
   REVIEW_STATUS_LABEL, fmtDate, pct, periodLabel, verdictLabel,
   type ConvictionSummary, type EvidenceHorizon, type MandateReview, type MandateScoreSummary, type MetricReview,
@@ -229,6 +229,7 @@ export function ReviewDetail({ review, publishedAt }: { review: MandateReview; p
       {review.weeklyMatrix && review.weeklyMatrix.horizons.length > 0 && (
         <WeeklyMatrixTable matrix={review.weeklyMatrix} preferred={review.adjustments?.horizonDays ?? 10} />
       )}
+      {review.shape && <ShapeCheck shape={review.shape} />}
       {review.conclusion && <ReviewConclusion text={review.conclusion} />}
       {review.conviction && <ConvictionSection conviction={review.conviction} />}
       {review.mandateScore && <MandateScoreSection summary={review.mandateScore} />}

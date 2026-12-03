@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Panel, PanelHead, Status } from "@/components/chrome";
 import {
-  defaultMatrixHorizon, fmtRho, pointsFromBps, shortMetricName, weekLabel, weightBars,
-  type AdjustmentRow, type MandateReview, type ReviewAdjustments, type WeeklyMatrix,
+  defaultMatrixHorizon, fmtRho, isTrackedMetric, pointsFromBps, shapeLabel, shortMetricName, weekLabel, weightBars,
+  type AdjustmentRow, type MandateReview, type ReviewAdjustments, type ReviewShape, type WeeklyMatrix,
 } from "@/lib/pitch-lab";
 
 const BLUE = "#346edc";
@@ -33,7 +33,8 @@ export function ReviewTopLine({ review }: { review: MandateReview }) {
 export function WeightChart({ adjustments }: { adjustments: ReviewAdjustments }) {
   const bars = weightBars(adjustments);
   if (!bars.length) return null;
-  const width = 900;
+  // 18 metrics: give each bar ~70px so the names stay readable; the panel scrolls on phones.
+  const width = Math.max(900, 110 + bars.length * 70);
   const height = 360;
   const pad = { left: 48, right: 12, top: 36, bottom: 56 };
   const plotW = width - pad.left - pad.right;
@@ -67,7 +68,9 @@ export function WeightChart({ adjustments }: { adjustments: ReviewAdjustments })
                 {delta > 0 ? "+" : "−"}{Number(Math.abs(delta).toFixed(2))}
               </text>
             )}
-            <text x={pad.left + slot * i + slot / 2} y={height - pad.bottom + 18} textAnchor="middle" fontSize={11} fill="var(--ink-2)">{bar.name}</text>
+            {splitName(bar.name).map((part, k) => (
+              <text key={part} x={pad.left + slot * i + slot / 2} y={height - pad.bottom + 18 + k * 13} textAnchor="middle" fontSize={11} fill="var(--ink-2)">{part}</text>
+            ))}
           </g>
         );
       })}
@@ -79,6 +82,14 @@ export function WeightChart({ adjustments }: { adjustments: ReviewAdjustments })
       </g>
     </svg>
   );
+}
+
+/** Two lines at most, split at the space nearest the middle. */
+function splitName(name: string): string[] {
+  if (name.length <= 10 || !name.includes(" ")) return [name];
+  const spaces = [...name.matchAll(/ /g)].map((m) => m.index ?? 0);
+  const at = spaces.reduce((best, i) => (Math.abs(i - name.length / 2) < Math.abs(best - name.length / 2) ? i : best), spaces[0]);
+  return [name.slice(0, at), name.slice(at + 1)];
 }
 
 function changeText(row: AdjustmentRow): string {
@@ -93,6 +104,9 @@ function whyText(row: AdjustmentRow, rows: AdjustmentRow[]): string {
   if (row.basis === "aggregate_negative") return "went with worse results: check its direction";
   if (row.basis === "weaker_than_other_metrics") return "clearly weaker than the other metrics";
   if (row.basis === "offset") return "keeps its category total";
+  if (row.basis === "tracked_tilt") return `tracked metric earning weight, funded by ${shortMetricName(row.fundedBy ?? "", rows.find((r) => r.metricId === row.fundedBy)?.label)}`;
+  if (row.basis === "funds_tracked_metric") return `gives weight to ${shortMetricName(row.fundsMetric ?? "", rows.find((r) => r.metricId === row.fundsMetric)?.label)} (weakest weighted metric)`;
+  if (row.basis === "already_zero") return "worked against returns, already at 0";
   if (row.basis === "no_data") return "no data yet";
   return "no clear effect yet";
 }
@@ -102,8 +116,8 @@ export function WeightChanges({ adjustments }: { adjustments: ReviewAdjustments 
   return (
     <Panel>
       <PanelHead title="Proposed weight changes" caption={`% of the 100-point mandate, read from ${adjustments.horizonDays}-day results. Suggestions only.`} />
-      <div className="px-4 pt-3" style={{ borderTop: "1px solid var(--rule)" }}>
-        <WeightChart adjustments={adjustments} />
+      <div className="overflow-x-auto px-4 pt-3" style={{ borderTop: "1px solid var(--rule)" }}>
+        <div style={{ minWidth: 720 }}><WeightChart adjustments={adjustments} /></div>
       </div>
       <table className="w-full border-collapse text-xs" style={{ borderTop: "1px solid var(--rule)" }}>
         <thead>
@@ -119,7 +133,10 @@ export function WeightChanges({ adjustments }: { adjustments: ReviewAdjustments 
         <tbody>
           {adjustments.rows.map((row) => (
             <tr key={row.metricId} style={{ borderBottom: "1px solid var(--rule-row)" }}>
-              <td className="px-4 py-2"><span className="font-medium">{shortMetricName(row.metricId, row.label)}</span> <span className="pm-label ml-1">{row.category}</span></td>
+              <td className="px-4 py-2">
+                <span className="font-medium">{shortMetricName(row.metricId, row.label)}</span> <span className="pm-label ml-1">{row.category}</span>
+                {isTrackedMetric(row.category) && <span className="pm-label ml-1" style={{ color: "var(--muted)" }}>tracked</span>}
+              </td>
               <td className="px-4 py-2 text-right pm-num">{pointsFromBps(row.currentBps)}</td>
               <td className="px-4 py-2 text-right pm-num">
                 <Status tone={row.changeBps > 0 ? "pos" : row.changeBps < 0 ? "neg" : "muted"}>{changeText(row)}</Status>
@@ -176,8 +193,9 @@ export function WeeklyMatrixTable({ matrix, preferred }: { matrix: WeeklyMatrix;
             </tr>
           </thead>
           <tbody>
-            {horizon.metrics.map((m) => (
-              <tr key={m.id} style={{ borderBottom: "1px solid var(--rule-row)" }}>
+            {horizon.metrics.map((m, i) => (
+              <MatrixRowGroup key={m.id} label={groupHeading(m.group, horizon.metrics[i - 1]?.group, i)} span={horizon.weeks.length + 3}>
+              <tr style={{ borderBottom: "1px solid var(--rule-row)" }}>
                 <td className="px-3 py-2 font-medium whitespace-nowrap">{shortMetricName(m.id, m.label)}</td>
                 {m.cells.map((cell) => (
                   <td key={cell.week} className="px-3 py-2 text-right pm-num" style={cellStyle(cell.rho, cell.significant)} title={`${cell.n} pitches`}>
@@ -187,10 +205,72 @@ export function WeeklyMatrixTable({ matrix, preferred }: { matrix: WeeklyMatrix;
                 <td className="px-3 py-2 text-right pm-num" style={{ ...cellStyle(m.aggregate.rho, false), fontWeight: 700 }} title={`${m.aggregate.n} pitches`}>{fmtRho(m.aggregate.rho)}</td>
                 <td className="px-3 py-2 text-right pm-num">{m.weeksUsed ? `${m.weeksPositive} of ${m.weeksUsed}` : "—"}</td>
               </tr>
+              </MatrixRowGroup>
             ))}
           </tbody>
         </table>
       </div>
+    </Panel>
+  );
+}
+
+function groupHeading(group: string | undefined, previous: string | undefined, index: number): string | null {
+  const g = group ?? "mandate";
+  if (index > 0 && g === (previous ?? "mandate")) return null;
+  return g === "tracked" ? "Tracked metrics: 0 pts today (category E)" : "Mandate metrics";
+}
+
+function MatrixRowGroup({ label, span, children }: { label: string | null; span: number; children: ReactNode }) {
+  return (
+    <>
+      {label && (
+        <tr style={{ background: "var(--panel-alt)", borderBottom: "1px solid var(--rule-row)" }}>
+          <td colSpan={span} className="px-3 py-1 pm-label">{label}</td>
+        </tr>
+      )}
+      {children}
+    </>
+  );
+}
+
+/** Shape check: is each metric read on the right scale (direction, sweet spot, band thresholds)? */
+export function ShapeCheck({ shape }: { shape: ReviewShape }) {
+  return (
+    <Panel>
+      <PanelHead
+        title="Shape check"
+        caption={`How a metric is scored, not how much it counts. ${shape.horizonDays}-day results; a finding must agree at another holding period. Each is a mandate change for you to approve.`}
+      />
+      <div className="px-4 py-3 text-sm leading-6" style={{ borderTop: "1px solid var(--rule)", color: "var(--ink-2)" }}>
+        {shape.findings.length ? (
+          <ul className="space-y-2">
+            {shape.findings.flatMap((f) => [f.suggestion, f.bandNote ? `${f.bandNote}.` : null].filter(Boolean)).map((line) => <li key={line}>• {line}</li>)}
+          </ul>
+        ) : (
+          <p>No scale changes suggested. {shape.checked} metrics checked, {shape.notEnoughData} need more pitches.</p>
+        )}
+      </div>
+      <table className="w-full border-collapse text-xs" style={{ borderTop: "1px solid var(--rule)" }}>
+        <thead>
+          <tr style={{ background: "var(--panel-alt)", borderBottom: "1px solid var(--rule-head)" }}>
+            <th className="px-4 py-2 text-left pm-label">Metric</th>
+            <th className="px-4 py-2 text-left pm-label">Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shape.rows.map((row) => (
+            <tr key={row.metricId} style={{ borderBottom: "1px solid var(--rule-row)" }}>
+              <td className="px-4 py-2">
+                <span className="font-medium">{shortMetricName(row.metricId, row.label)}</span>
+                {row.group === "tracked" && <span className="pm-label ml-1" style={{ color: "var(--muted)" }}>tracked</span>}
+              </td>
+              <td className="px-4 py-2">
+                <Status tone={row.status !== "checked" || row.unconfirmed ? "muted" : row.shape === "falling" ? "neg" : row.shape === "sweet_spot" ? "warn" : row.shape === "rising" ? "pos" : "muted"}>{shapeLabel(row)}</Status>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </Panel>
   );
 }

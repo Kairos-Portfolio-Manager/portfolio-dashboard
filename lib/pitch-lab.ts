@@ -260,6 +260,28 @@ export interface MandateReview {
   conclusion?: string;
   adjustments?: ReviewAdjustments | null;
   weeklyMatrix?: WeeklyMatrix | null;
+  // Added 2026-12-03 (backend shape-check.js): how each metric is scored, not how much it counts.
+  shape?: ReviewShape | null;
+}
+
+export interface ShapeRow {
+  metricId: string;
+  label: string;
+  group: "mandate" | "tracked";
+  basis?: string;
+  status: "checked" | "not_enough_data" | "not_checked";
+  shape: "rising" | "falling" | "sweet_spot" | "flat" | null;
+  suggestion: string | null;
+  unconfirmed?: boolean;
+  bandNote: string | null;
+}
+
+export interface ReviewShape {
+  horizonDays: number;
+  checked: number;
+  notEnoughData: number;
+  findings: ShapeRow[];
+  rows: ShapeRow[];
 }
 
 export interface ReviewSample {
@@ -281,6 +303,11 @@ export interface AdjustmentRow {
   confidenceLabel: string;
   basis: string;
   forcedAgainst?: string;
+  // Cross-category move onto a tracked (category E, 0-point) metric, funded by a weighted one.
+  crossCategory?: boolean;
+  fundedBy?: string;
+  fundsMetric?: string;
+  wantedBps?: number;
   evidence?: { aggregateRho?: number | null; weeksPositive?: number; weeksUsed?: number; qValue?: number | null; n?: number };
 }
 
@@ -295,6 +322,7 @@ export interface MatrixMetric {
   id: string;
   label: string;
   basis?: string;
+  group?: "mandate" | "tracked";
   cells: MatrixCell[];
   aggregate: { n: number; rho: number | null; verdict: string | null };
   weeksPositive: number;
@@ -513,7 +541,24 @@ export const REVIEW_STATUS_LABEL: Record<MandateReview["status"], string> = {
 const SHORT_METRIC_NAMES: Record<string, string> = {
   revBeat: "Revenue beat", revGrowth: "Revenue growth", epsTrajectory: "EPS growth", estimateRevisions: "Estimate revisions",
   marginTrend: "Gross margin", peerValuation: "Forward P/E", balanceSheet: "Balance sheet", instOwnershipDir: "Inst. ownership", thirteenF: "13F buying",
+  // Tracked at 0 points (category E) until the review earns them weight.
+  momentum1m: "1-month momentum", momentum3m: "3-month momentum", atrBelow20dHigh: "Below 20-day high", priceVs200dma: "Price vs 200-day",
+  rsi14: "RSI", relativeVolume: "Volume vs average", operatingMargin: "Operating margin", fcfYield: "FCF yield", daysToEarnings: "Days to earnings",
 };
+
+/** Category E metrics: real mandate weights, held at 0 points today. */
+export const isTrackedMetric = (category: string | null | undefined): boolean => category === "E";
+
+const SHAPE_LABELS: Record<string, string> = {
+  rising: "Scale right", falling: "Looks backwards", sweet_spot: "Sweet spot", flat: "Nothing clear",
+};
+/** Plain label for a shape row's result. */
+export function shapeLabel(row: Pick<ShapeRow, "status" | "shape" | "unconfirmed">): string {
+  if (row.status === "not_checked") return "Not checked (fixed bands)";
+  if (row.status === "not_enough_data") return "Needs more pitches";
+  if (row.unconfirmed) return `${SHAPE_LABELS[row.shape ?? "flat"]}, not confirmed at the other period`;
+  return SHAPE_LABELS[row.shape ?? "flat"] ?? "Nothing clear";
+}
 export const shortMetricName = (id: string, label?: string | null): string => SHORT_METRIC_NAMES[id] ?? label ?? id;
 
 export interface WeightBar {
