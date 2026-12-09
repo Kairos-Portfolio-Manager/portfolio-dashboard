@@ -3,7 +3,7 @@ import type { CompanyData } from "@/lib/research/types";
 import { METRIC_REGISTRY, METRIC_CATEGORIES } from "@/lib/research/registry";
 import { formatMetricValue } from "@/lib/research/format";
 
-const MODEL = "claude-opus-4-8";
+const MODEL = "claude-opus-5-5";
 
 const SYSTEM_PROMPT = `You are a financial analyst assistant for Sam's portfolio research dashboard. You write clear, objective, well-organized equity research notes based on fundamental data sourced from Yahoo Finance.
 
@@ -55,7 +55,8 @@ export async function generateCompanyAnalysis(company: CompanyData, focus?: stri
 
   const stream = client.messages.stream({
     model: MODEL,
-    max_tokens: 8192,
+    // Thinking tokens count against max_tokens; 8192 left too little room at effort "high" on Opus 5.5.
+    max_tokens: 16000,
     thinking: { type: "adaptive" },
     output_config: { effort: "high" },
     system: SYSTEM_PROMPT,
