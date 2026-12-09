@@ -16,7 +16,10 @@ import {
   type AllocationProposal,
 } from "@/lib/proposals";
 
-const MODEL = "claude-sonnet-4-6";
+// Sonnet 5.5 thinks by default (adaptive) and thinking tokens count against max_tokens, so every call below sets
+// an explicit effort and a max_tokens ceiling with room for thinking + the reply. Thinking cannot be set to
+// {type: "disabled"} on this model (400); lower effort is the control.
+const MODEL = "claude-sonnet-5-5";
 
 function buildSystemPrompt(agentId: string, name: string, contextBlock: string): string {
   return `You are an independent research agent, internally identified as "${agentId}"${name ? ` ("${name}")` : ""}, proposing trades against ONE shared real Robinhood portfolio alongside two other research agents. You have no assigned investment philosophy yet — Sam will name and define your mandate later. Until then, discuss your own watchlist, recommendations, and track record plainly and helpfully, without inventing a philosophy you don't have.
@@ -102,7 +105,8 @@ async function extractDurableMemories({
   const existing = await listAgentMemories(agentId, userId, 12);
   const response = await client.messages.create({
     model: MODEL,
-    max_tokens: 500,
+    max_tokens: 2048,
+    output_config: { effort: "low" },
     system: `Extract durable memory for Sam's portfolio agent. Return ONLY JSON in this shape: {"memories":[{"text":"...","importance":1-5,"category":"investment"|"workflow"}]}.
 
 Save only stable preferences, constraints, corrections, mandates, decision rules, or feedback Sam would expect this agent to remember later.
@@ -222,7 +226,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ agentId
 
     const firstResponse = await client.messages.create({
       model: MODEL,
-      max_tokens: 1024,
+      max_tokens: 4096,
+      output_config: { effort: "medium" },
       tools: pendingProposals.length > 0 ? [EDIT_PROPOSAL_TOOL] : [],
       system: buildSystemPrompt(agentId, agent.name, `${contextBlock}\n\n${memoryBlock}`),
       messages,
@@ -277,7 +282,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ agentId
 
       const finalResponse = await client.messages.create({
         model: MODEL,
-        max_tokens: 1024,
+        max_tokens: 4096,
+        output_config: { effort: "medium" },
         system: buildSystemPrompt(agentId, agent.name, `${contextBlock}\n\n${memoryBlock}`),
         messages: [
           ...messages,
