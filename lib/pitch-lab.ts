@@ -113,6 +113,27 @@ export interface Performers {
   worst: Performer[];
 }
 
+/**
+ * Tickers that appear more than once in one list. The backend ranks pitches, and the same
+ * company can be pitched on several days, so a list of five can hold fewer than five companies.
+ */
+export function repeatedPerformerTickers(rows: Performer[]): Set<string> {
+  const seen = new Set<string>();
+  const repeats = new Set<string>();
+  for (const row of rows) {
+    if (seen.has(row.ticker)) repeats.add(row.ticker);
+    seen.add(row.ticker);
+  }
+  return repeats;
+}
+
+/** "5 pitches · 3 companies" when repeats make the two differ, otherwise null. */
+export function performerCompanyNote(rows: Performer[]): string | null {
+  const companies = new Set(rows.map((row) => row.ticker)).size;
+  if (companies === rows.length) return null;
+  return `${rows.length} pitches · ${companies} companies`;
+}
+
 // ─── Judgment: is the rating telling us anything? (backend: lib/pitch-lab/judgment.js) ──
 
 export interface JudgmentGroup {

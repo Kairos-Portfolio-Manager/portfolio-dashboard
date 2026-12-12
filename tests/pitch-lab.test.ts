@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   REVIEW_HISTORY_SCHEMA_VERSION, REVIEW_ID_RE, REVIEW_INDEX_KEY, REVIEW_KEY_PREFIX, SNAPSHOT_FIELDS, SNAPSHOT_KEY, SNAPSHOT_SCHEMA_VERSION,
-  beatTiles, defaultHorizon, defaultLens, judgmentLenses, fmtET, fmtLongDate, periodLabel, upcomingReviewAt, reviewIndexFrom, snapshotFromEnvelope, timeUntil,
+  beatTiles, defaultHorizon, defaultLens, judgmentLenses, fmtET, fmtLongDate, performerCompanyNote, periodLabel, repeatedPerformerTickers, upcomingReviewAt, reviewIndexFrom, snapshotFromEnvelope, timeUntil,
   type JudgmentBlock, type JudgmentGroup, type LatestPitch, type MandateReview, type Performer, type PitchLabSnapshot, type RecentPitch, type ReviewIndexEntry, type ScoreMetric,
 } from "../lib/pitch-lab";
 
@@ -60,6 +60,20 @@ test("the best/worst lists carry the raw return and the day we got in", async ()
   assert.ok(performers);
   assert.deepEqual(performers.best.map((r) => [r.ticker, r.rawReturn, r.entryDate, r.horizonDays]), [["NET", 0.042, "2026-11-03", 5]]);
   assert.deepEqual(performers.worst, [], "one pitch is never listed as both best and worst");
+});
+
+test("best/worst lists flag a company pitched more than once instead of presenting it as separate companies", () => {
+  const row = (ticker: string, pitchDate: string): Performer => ({
+    ticker, pitchDate, entryDate: pitchDate, exitDate: null, horizonDays: 20, rawReturn: 0.1, excessReturn: 0.08,
+  });
+  const repeated = [row("SLS", "2026-11-03"), row("ATEX", "2026-11-04"), row("ATEX", "2026-11-19"), row("SLS", "2026-10-19"), row("GKOS", "2026-10-27")];
+  assert.deepEqual([...repeatedPerformerTickers(repeated)].sort(), ["ATEX", "SLS"]);
+  assert.equal(performerCompanyNote(repeated), "5 pitches · 3 companies");
+
+  const distinct = [row("A", "2026-11-03"), row("B", "2026-11-04")];
+  assert.equal(repeatedPerformerTickers(distinct).size, 0);
+  assert.equal(performerCompanyNote(distinct), null, "no note when every row is its own company");
+  assert.equal(performerCompanyNote([]), null);
 });
 
 test("the parsed snapshot carries the score, the breakdown, and the next review time", async () => {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildActualValueSeries, buildAdjustedValueSeries, buildReturnSeries, buildPerformanceComparison, paddedReturnDomain, seriesGradientOffset } from "../lib/portfolio-chart";
+import { buildActualValueSeries, buildAdjustedValueSeries, buildReturnSeries, buildPerformanceComparison, findDataGaps, paddedReturnDomain, seriesGradientOffset } from "../lib/portfolio-chart";
 import type { PerformanceRow } from "../lib/sheets";
 
 test("cash-flow-adjusted value uses signed deposits and ends at the actual account value", () => {
@@ -379,6 +379,43 @@ test("a history with no unit accounting still uses the signed cash-flow path", (
   assert.equal(series[0].Portfolio, 0);
   assert.ok(Math.abs(series[1].Portfolio) < 1e-9, "funding is not a gain");
   assert.ok(Math.abs(series[2].Portfolio - 10) < 1e-9, "the 10% move survives");
+});
+
+test("a stretch with no records is reported as a gap, and weekends and holidays are not", () => {
+  const dates = [
+    "2026-08-10", "2026-08-11", "2026-08-12", "2026-08-13", // Aug 13 is the last record before the gap
+    "2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04",
+    "2026-09-08", // a long weekend: 4 days, not a gap
+    "2026-09-22",
+    "2026-10-27", // 35 days after the last record
+    "2026-10-28",
+  ];
+  const gaps = findDataGaps(dates.map((date) => ({ date })));
+  assert.deepEqual(gaps.map((g) => [g.from, g.to, g.days, g.label]), [
+    ["2026-08-13", "2026-09-01", 19, "Aug 14 – Aug 31"],
+    ["2026-09-08", "2026-09-22", 14, "Sep 9 – Sep 21"],
+    ["2026-09-22", "2026-10-27", 35, "Sep 23 – Oct 26"],
+  ]);
+  // The exact boundary: records 6 days apart (5 days with none) are not a gap; 7 apart (6 with none) are.
+  assert.deepEqual(findDataGaps([{ date: "2026-08-10" }, { date: "2026-08-16" }]), []);
+  assert.deepEqual(findDataGaps([{ date: "2026-08-10" }, { date: "2026-08-17" }]).map((g) => [g.days, g.label]), [[7, "Aug 11 – Aug 16"]]);
+  assert.deepEqual(findDataGaps([]), []);
+  assert.deepEqual(findDataGaps([{ date: "2026-08-10" }]), []);
+  assert.deepEqual(findDataGaps([{ date: "2026-08-07" }, { date: "2026-08-10" }]), [], "a plain weekend is not a gap");
+  assert.deepEqual(findDataGaps([{ date: "bad" }, { date: "2026-08-10" }]), [], "an unreadable date is skipped, not guessed");
+});
+
+test("the live comparison for the Aug 13 to Sep 1 gap is not smoothed into extra points", () => {
+  // The chart only plots recorded dates. A gap must stay a gap in the data, so the
+  // comparison never invents a point inside it.
+  const performance: PerformanceRow[] = [
+    { date: "2026-08-12", portfolioValue: 99.7, spyPrice: 770, unitsOutstanding: 99.7011, navPerUnit: 1.0 },
+    { date: "2026-08-13", portfolioValue: 99.7, spyPrice: 777, unitsOutstanding: 99.7011, navPerUnit: 1.0 },
+    { date: "2026-09-01", portfolioValue: 99.45, spyPrice: 763, unitsOutstanding: 99.7011, navPerUnit: 0.9975 },
+  ];
+  const points = buildPerformanceComparison(performance, []);
+  assert.deepEqual(points.map((p) => p.date), ["2026-08-12", "2026-08-13", "2026-09-01"]);
+  assert.equal(findDataGaps(points).length, 1);
 });
 
 test("gradient break is measured against the series, not a padded axis domain", () => {
