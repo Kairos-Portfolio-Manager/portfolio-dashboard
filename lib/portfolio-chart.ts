@@ -389,3 +389,53 @@ export function paddedReturnDomain(values: number[], minAbs = 5): [number, numbe
 
   return [Math.min(min - pad, -minAbs), Math.max(max + pad, minAbs)];
 }
+
+/** A stretch of calendar days with no records between two plotted points. */
+export interface DataGap {
+  /** The last plotted date before the gap. */
+  from: string;
+  /** The first plotted date after the gap. */
+  to: string;
+  /** Calendar days between those two points (the days with no record number one fewer). */
+  days: number;
+  /** The days with no record, for people: "Aug 14 – Aug 31". */
+  label: string;
+}
+
+/**
+ * Smallest distance, in calendar days, between two neighbouring records that counts as a gap
+ * (so at least six days with no record in between). A weekend or a holiday weekend is at most
+ * four days apart; a Monday-to-Monday jump skips four trading days and is shaded. Anything at
+ * or beyond this is drawn as a gap rather than as a trend: the chart joins neighbouring points
+ * with a straight line, which would otherwise pass for movement the account never recorded.
+ */
+export const DATA_GAP_MIN_DAYS = 7;
+
+const DAY_MS = 86_400_000;
+
+function utcDay(date: string): number {
+  return /^\d{4}-\d{2}-\d{2}/.test(date) ? Date.parse(`${date.slice(0, 10)}T00:00:00Z`) : Number.NaN;
+}
+
+function shortDay(ms: number): string {
+  return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+/** Gaps in a date-ordered series. Detects and reports only; never fills or estimates anything. */
+export function findDataGaps(points: Array<{ date: string }>, minDays: number = DATA_GAP_MIN_DAYS): DataGap[] {
+  const gaps: DataGap[] = [];
+  for (let index = 1; index < points.length; index += 1) {
+    const from = utcDay(points[index - 1].date);
+    const to = utcDay(points[index].date);
+    if (!Number.isFinite(from) || !Number.isFinite(to)) continue;
+    const days = Math.round((to - from) / DAY_MS);
+    if (days < minDays) continue;
+    gaps.push({
+      from: points[index - 1].date,
+      to: points[index].date,
+      days,
+      label: `${shortDay(from + DAY_MS)} – ${shortDay(to - DAY_MS)}`,
+    });
+  }
+  return gaps;
+}

@@ -7,7 +7,7 @@ import { JudgmentPanel } from "@/components/pitch-lab/JudgmentPanel";
 import { PitchLabNav } from "@/components/pitch-lab/PitchLabNav";
 import { ScoreBar, ScoreBreakdown, ScoreFigure } from "@/components/pitch-lab/ScoreBreakdown";
 import {
-  JUDGMENT_TONE, REVIEW_STATUS_LABEL, defaultHorizon, defaultLens, fmtDate, fmtET, judgmentLenses, pct, periodLabel, score10, timeUntil, upcomingReviewAt,
+  JUDGMENT_TONE, REVIEW_STATUS_LABEL, defaultHorizon, defaultLens, fmtDate, fmtET, judgmentLenses, pct, performerCompanyNote, periodLabel, repeatedPerformerTickers, score10, timeUntil, upcomingReviewAt,
   type LatestPitch, type Performer, type PitchLabSnapshot, type RecentPitch, type ReviewIndexEntry,
 } from "@/lib/pitch-lab";
 
@@ -54,9 +54,11 @@ function StatusStrip({ snapshot }: { snapshot: PitchLabSnapshot }) {
 // ─── Best and worst pitches ──────────────────────────────────────────────────
 
 function PerformerTable({ title, rows, empty }: { title: string; rows: Performer[]; empty: string }) {
+  const repeats = repeatedPerformerTickers(rows);
+  const companyNote = performerCompanyNote(rows);
   return (
     <Panel>
-      <PanelHead title={title} />
+      <PanelHead title={title} caption={companyNote ?? undefined} />
       {rows.length ? (
         <table className="pm-table">
           <thead>
@@ -65,19 +67,30 @@ function PerformerTable({ title, rows, empty }: { title: string; rows: Performer
               <th>Ticker</th>
               <th>Invested</th>
               <th className="pm-num-cell">Held</th>
-              <th className="pm-num-cell">Raw return</th>
+              <th className="pm-num-cell" title="The stock's own price change, before costs. This is what the list is ranked by.">Raw return</th>
+              <th className="pm-num-cell" title="Return versus SPY after costs over the same holding period. This is the figure the scoreboard and Recent pitches use.">vs SPY</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r, i) => (
               <tr key={`${r.ticker}-${r.pitchDate}-${r.horizonDays}`}>
                 <td className="pm-num-cell" style={{ color: "var(--muted)" }}>{i + 1}</td>
-                <td className="font-medium" style={{ color: "var(--ink)" }}>{r.ticker}</td>
+                <td className="font-medium" style={{ color: "var(--ink)" }}>
+                  {r.ticker}
+                  {repeats.has(r.ticker) && (
+                    <span className="pm-label ml-1.5" title="This company was pitched on more than one day; each pitch is ranked separately.">repeat</span>
+                  )}
+                </td>
                 <td className="pm-num" title={`Pitched ${fmtDate(r.pitchDate)}`}>{fmtDate(r.entryDate ?? r.pitchDate)}</td>
                 <td className="pm-num-cell" style={{ color: "var(--muted)" }}>{r.horizonDays}d</td>
                 <td className="pm-num-cell">
                   <Status tone={r.rawReturn == null ? "muted" : r.rawReturn > 0 ? "pos" : r.rawReturn < 0 ? "neg" : "muted"}>
                     {pct(r.rawReturn, { signed: true })}
+                  </Status>
+                </td>
+                <td className="pm-num-cell">
+                  <Status tone={r.excessReturn == null ? "muted" : r.excessReturn > 0 ? "pos" : r.excessReturn < 0 ? "neg" : "muted"}>
+                    {pct(r.excessReturn, { signed: true })}
                   </Status>
                 </td>
               </tr>
@@ -112,9 +125,11 @@ function BestAndWorst({ snapshot }: { snapshot: PitchLabSnapshot }) {
         <PerformerTable title="Worst 5 pitches" rows={p.worst} empty={none} />
       </div>
       <p className="pm-label px-[18px] py-2">
-        Raw return: the stock&apos;s own price change, before costs and without comparing to {snapshot.benchmark}, over the longest
-        holding period that pitch has finished ({[...snapshot.horizons].sort((a, b) => a - b).join(", ")} trading days).
-        Invested = the first close after the pitch. {p.ranked} pitch{p.ranked === 1 ? "" : "es"} ranked so far.
+        Ranked by raw return: the stock&apos;s own price change, before costs and without comparing to {snapshot.benchmark}, over the
+        longest holding period that pitch has finished ({[...snapshot.horizons].sort((a, b) => a - b).join(", ")} trading days), so
+        pitches held for different lengths are mixed in one list. The vs {snapshot.benchmark} column is the after-cost figure the
+        rest of this page uses, so the two can disagree. Invested = the first close after the pitch. {p.ranked} pitch{p.ranked === 1 ? "" : "es"} ranked
+        so far, as of {fmtDate(snapshot.generatedAt)}.
       </p>
     </div>
   );

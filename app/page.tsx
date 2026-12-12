@@ -5,6 +5,7 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -38,10 +39,26 @@ import { fmtCurrency, fmtNumber, fmtPercent, gainLossColor, gainLossSoftColor, g
 import {
   buildAdjustedValueSeries,
   buildPerformanceComparison,
+  findDataGaps,
   paddedReturnDomain,
   seriesGradientOffset,
+  type DataGap,
 } from '@/lib/portfolio-chart';
 import type { Holding, PerformanceRow } from '@/lib/sheets';
+
+/**
+ * Says so when the series has stretches with no records. The chart joins the points either
+ * side of a stretch with a straight line; the note and the shaded band keep that line from
+ * reading as movement the account recorded.
+ */
+function GapNote({ gaps }: { gaps: DataGap[] }) {
+  if (gaps.length === 0) return null;
+  return (
+    <p className="pm-label" style={{ padding: '2px 18px 10px' }}>
+      No records for {gaps.map((g) => g.label).join(' · ')}. The line is drawn straight across the shaded stretch{gaps.length === 1 ? '' : 'es'}; nothing is estimated there.
+    </p>
+  );
+}
 
 /* Chart colours are the literals the handoff specifies. */
 const AXIS_TICK = { fontSize: 10.5, fill: '#9a9c96', fontFamily: '"IBM Plex Mono", ui-monospace, monospace' };
@@ -98,6 +115,9 @@ export default function CommandPage() {
 
   const windowedGrowth = filterByPeriod(growth, period);
   const windowedComparison = filterByPeriod(comparison, period);
+
+  const growthGaps = findDataGaps(windowedGrowth);
+  const comparisonGaps = findDataGaps(windowedComparison);
 
   const growthSummary = summarizeSeries(windowedGrowth.map((p) => p.Value));
   // Colour the growth chart against where the window opened, not against zero
@@ -260,6 +280,9 @@ export default function CommandPage() {
                           contentStyle={TOOLTIP_STYLE}
                           formatter={(v) => fmtCurrency(Number(v))}
                         />
+                        {growthGaps.map((g) => (
+                          <ReferenceArea key={`${g.from}-${g.to}`} x1={g.from} x2={g.to} fill="var(--muted)" fillOpacity={0.14} strokeOpacity={0} />
+                        ))}
                         <ReferenceLine
                           y={growthBaseline}
                           stroke="var(--ink-2)"
@@ -284,6 +307,7 @@ export default function CommandPage() {
                     </ResponsiveContainer>
                   </div>
                 </div>
+                <GapNote gaps={growthGaps} />
                 <div
                   className="flex items-center"
                   style={{ borderTop: '1px solid var(--rule-soft)', fontSize: 11.5 }}
@@ -375,6 +399,9 @@ export default function CommandPage() {
                           contentStyle={TOOLTIP_STYLE}
                           formatter={(v) => `${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(2)} pt vs S&P 500`}
                         />
+                        {comparisonGaps.map((g) => (
+                          <ReferenceArea key={`${g.from}-${g.to}`} x1={g.from} x2={g.to} fill="var(--muted)" fillOpacity={0.14} strokeOpacity={0} />
+                        ))}
                         <ReferenceLine y={0} stroke="var(--ink-2)" strokeWidth={1} strokeDasharray="2 3" />
                         <Area
                           type="linear"
@@ -390,6 +417,7 @@ export default function CommandPage() {
                     </ResponsiveContainer>
                   </div>
                 </div>
+                <GapNote gaps={comparisonGaps} />
                 <div
                   className="flex items-center"
                   style={{ borderTop: '1px solid var(--rule-soft)', fontSize: 11.5 }}
